@@ -1,0 +1,43 @@
+const $=id=>document.getElementById(id), KEY='mycampus-v1';
+let data=load(), timerSecs=1500, timerRunning=false, timerInterval=null, timerMode='focus', sessionStart=0;
+function fresh(){return {tasks:[],classes:[],exams:[],notes:[],study:{},quickNote:''}}
+function load(){try{return {...fresh(),...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch{return fresh()}}
+function save(){localStorage.setItem(KEY,JSON.stringify(data));render()}
+function todayKey(){return new Date().toISOString().slice(0,10)}
+function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function toast(s){$('toast').textContent=s;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',2200)}
+function go(id){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x.dataset.go===id));render();window.scrollTo(0,0)}
+document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>go(b.dataset.go)));
+function dateFmt(d){if(!d)return '';return new Date(d+'T00:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'})}
+function taskHtml(t){return `<div class="task ${t.done?'done':''}"><input type="checkbox" ${t.done?'checked':''} data-task="${t.id}"><div class="tasktext"><strong>${esc(t.title)}</strong><small>${esc(t.course||'Personal')} · ${t.due?dateFmt(t.due):'No due date'} · ${esc(t.priority||'Normal')}</small></div><button class="link" data-delete-task="${t.id}">✕</button></div>`}
+function render(){
+ const tasks=data.tasks, done=tasks.filter(t=>t.done).length, open=tasks.length-done, pct=tasks.length?Math.round(done/tasks.length*100):0, minutes=data.study[todayKey()]||0;
+ $('today').textContent=new Date().toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+ $('openCount').textContent=open;$('doneCount').textContent=done;$('studyToday').textContent=minutes>=60?`${Math.floor(minutes/60)}h ${minutes%60}m`:`${minutes}m`;
+ $('progressLabel').textContent=pct+'%';$('progressBar').style.width=pct+'%';$('dashTasks').innerHTML=tasks.filter(t=>!t.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')).slice(0,4).map(taskHtml).join('')||'<div class="empty">No pending tasks. Add one when you are ready.</div>';
+ $('taskList').innerHTML=tasks.length?tasks.slice().sort((a,b)=>Number(a.done)-Number(b.done)).map(taskHtml).join(''):'<div class="empty">No tasks yet. Add your first task.</div>';
+ $('classList').innerHTML=data.classes.length?data.classes.map(c=>`<div class="item"><div class="itemtop"><strong>${esc(c.course)}</strong><button class="link" data-del="classes" data-id="${c.id}">✕</button></div><div class="muted">${esc(c.day)} · ${esc(c.time)}${c.room?' · '+esc(c.room):''}</div></div>`).join(''):'<div class="empty">Your timetable is empty.</div>';
+ $('examList').innerHTML=data.exams.length?data.exams.slice().sort((a,b)=>a.date.localeCompare(b.date)).map(e=>`<div class="item"><div class="itemtop"><strong>${esc(e.title)}</strong><span class="pill">${dateFmt(e.date)}</span></div><div class="muted">${esc(e.course||'')} ${e.notes?'· '+esc(e.notes):''}</div><button class="link" data-del="exams" data-id="${e.id}">Delete</button></div>`).join(''):'<div class="empty">No exams added yet.</div>';
+ $('noteList').innerHTML=data.notes.length?data.notes.slice().reverse().map(n=>`<div class="item"><div class="itemtop"><strong>${esc(n.title)}</strong><button class="link" data-del="notes" data-id="${n.id}">✕</button></div><p style="white-space:pre-wrap;margin:8px 0 0">${esc(n.body)}</p><div class="muted">${new Date(n.created).toLocaleDateString()}</div></div>`).join(''):'<div class="empty">No notes yet.</div>';
+ $('quickNote').value=data.quickNote||'';$('focusTotal').textContent=minutes+' min';
+}
+function field(label,name,type='text',required=true,extra=''){return `<label>${label}</label><input name="${name}" type="${type}" ${required?'required':''} ${extra}>`}
+function openModal(title,fields,onSave){$('modalTitle').textContent=title;$('modalFields').innerHTML=fields;$('modal').showModal();$('modalForm').onsubmit=e=>{if(e.submitter?.value!=='save')return;e.preventDefault();const fd=new FormData(e.currentTarget);if(!e.currentTarget.reportValidity())return;onSave(Object.fromEntries(fd));$('modal').close();save()}}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+$('addTask').onclick=()=>openModal('Add task',field('Task title','title')+field('Course / category','course','text',false)+`<div class="formrow">${field('Due date','due','date',false)}<div><label>Priority</label><select name="priority"><option>Normal</option><option>High</option><option>Low</option></select></div></div>`,v=>data.tasks.push({id:uid(),...v,done:false}));
+$('addClass').onclick=()=>openModal('Add class',field('Course name','course')+`<div class="formrow"><div><label>Day</label><select name="day">${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map(x=>`<option>${x}</option>`).join('')}</select></div>${field('Time','time','time')}</div>`+field('Room (optional)','room','text',false),v=>data.classes.push({id:uid(),...v}));
+$('addExam').onclick=()=>openModal('Add exam',field('Exam / assessment','title')+field('Course','course','text',false)+field('Date','date','date')+field('Notes','notes','text',false),v=>data.exams.push({id:uid(),...v}));
+$('addNote').onclick=()=>openModal('New note',field('Title','title')+'<label>Note</label><textarea name="body" rows="5" required></textarea>',v=>data.notes.push({id:uid(),...v,created:Date.now()}));
+document.addEventListener('change',e=>{if(e.target.matches('[data-task]')){let t=data.tasks.find(x=>x.id===e.target.dataset.task);if(t)t.done=e.target.checked;save()}});
+document.addEventListener('click',e=>{let d=e.target.closest('[data-delete-task]');if(d){data.tasks=data.tasks.filter(t=>t.id!==d.dataset.deleteTask);save()}let x=e.target.closest('[data-del]');if(x){data[x.dataset.del]=data[x.dataset.del].filter(i=>i.id!==x.dataset.id);save()}});
+$('saveQuickNote').onclick=()=>{data.quickNote=$('quickNote').value;save();toast('Quick note saved')};
+function updateClock(){let m=Math.floor(timerSecs/60),s=timerSecs%60,txt=String(m).padStart(2,'0')+':'+String(s).padStart(2,'0');$('clock').textContent=txt;$('miniClock').textContent=txt}
+function setMode(mode){timerMode=mode;timerSecs=mode==='focus'?1500:300;$('timerMode').textContent=mode==='focus'?'FOCUS SESSION':'SHORT BREAK';$('timerSwitch').textContent=mode==='focus'?'Break mode':'Focus mode';$('timerHint').textContent=mode==='focus'?'One task at a time. You have got this.':'Take a breath and recharge.';updateClock()}
+$('timerStart').onclick=()=>{if(timerRunning){clearInterval(timerInterval);timerRunning=false;$('timerStart').textContent='Resume';return}timerRunning=true;$('timerStart').textContent='Pause';sessionStart=Date.now();timerInterval=setInterval(()=>{timerSecs--;updateClock();if(timerSecs<=0){clearInterval(timerInterval);timerRunning=false;$('timerStart').textContent='Start';if(timerMode==='focus'){data.study[todayKey()]=(data.study[todayKey()]||0)+25;save();toast('Focus session complete! 25 minutes logged.')}setMode(timerMode==='focus'?'break':'focus')}},1000)};
+$('timerReset').onclick=()=>{clearInterval(timerInterval);timerRunning=false;$('timerStart').textContent='Start';setMode(timerMode)};
+$('timerSwitch').onclick=()=>{clearInterval(timerInterval);timerRunning=false;$('timerStart').textContent='Start';setMode(timerMode==='focus'?'break':'focus')};
+$('exportData').onclick=()=>{let blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='mycampus-backup-'+todayKey()+'.json';a.click();URL.revokeObjectURL(a.href);toast('Backup exported')};
+$('importData').onchange=async e=>{try{let obj=JSON.parse(await e.target.files[0].text());if(!obj||!Array.isArray(obj.tasks))throw Error();data={...fresh(),...obj};save();toast('Backup imported')}catch{toast('Invalid backup file')}e.target.value=''};
+$('clearData').onclick=()=>{if(confirm('Delete all MyCampus data on this device? This cannot be undone.')){data=fresh();save();toast('All data deleted')}};
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+render();updateClock();
